@@ -12,7 +12,7 @@
 ![Build Status](https://github.com/kkamkou/node-gelf-pro/actions/workflows/node.js.yml/badge.svg?branch=master)
 ![Coverage Status](https://coveralls.io/repos/github/kkamkou/node-gelf-pro/badge.svg?branch=master)
 
-[Installation](#installation) | [Initialization](#initialization) | [Adapters](#adapters) | [Configuration](#configuration) | [Basic functionality](#basic-functionality) | [Bulk messaging](#bulk-messaging) | [Stream piping](#stream-piping) | [Levels](#levels-1-2-3) | [Aliases](#aliases) | [Third-party adapters](#third-party-adapters) | [Tests](#tests) | [Contributors](#contributors) | [License](#license)
+[Installation](#installation) | [Initialization](#initialization) | [Adapters](#adapters) | [Kubernetes](#kubernetes) | [Configuration](#configuration) | [Basic functionality](#basic-functionality) | [Bulk messaging](#bulk-messaging) | [Stream piping](#stream-piping) | [Levels](#levels-1-2-3) | [Aliases](#aliases) | [Third-party adapters](#third-party-adapters) | [Tests](#tests) | [Contributors](#contributors) | [License](#license)
 
 ## Installation
 ```json
@@ -39,7 +39,8 @@ const log = require('gelf-pro');
 > To ensure consistent behavior, **none of the existing adapters re-use the socket connection**. Re-using socket connections can lead to resource leakage, complexity in state management, concurrency issues, security risks, and may not always provide significant performance benefits.
 > It's often simpler and safer to establish new connections as needed rather than re-using existing ones, ensuring better resource utilization and reducing potential complications in network communication.
 >
-> There are multiple ([1](https://github.com/kkamkou/node-gelf-pro/pull/68), [2](https://github.com/fdelayen/node-gelf-pro/commit/b52b4b6b1ff26772314b8673dd6fd724c0937caa)) variants available for you to borrow from and create a new adapter. [See related section](#third-party-adapters).
+> If you need connection reuse, see [node-gelf-pro-plus](https://github.com/FingerlessGlov3s/node-gelf-pro-plus) ([#109](https://github.com/kkamkou/node-gelf-pro/issues/109)) as an example.
+> To create your own adapter, you can also borrow from these variants: [1](https://github.com/kkamkou/node-gelf-pro/pull/68), [2](https://github.com/fdelayen/node-gelf-pro/commit/b52b4b6b1ff26772314b8673dd6fd724c0937caa). [See related section](#third-party-adapters).
 
 - UDP (with deflation and chunking)
   - Input: `GELF UDP`
@@ -53,6 +54,22 @@ const log = require('gelf-pro');
 > Within a more or less stable network (which is most likely), I would recommend using the `udp` adapter.
 > I would also recommend it for an average to high-loaded project.
 > For sensitive information, the `tcp-tls` adapter is recommended.
+
+### Kubernetes
+`gelf-pro` works together with Kubernetes logging. It does not replace it.
+
+- **Keep normal logs in Kubernetes.** Kubernetes already collects what your pods write to `stdout` and `stderr`. Keep your normal application logs there.
+- **Use `gelf-pro` for data you want to measure.** For example: stats, timings, counters and business numbers (KPIs). Send them to Graylog as fields. Then you can search and chart them directly, without parsing logs or building complex queries in Grafana.
+
+```javascript
+log.info('checkout completed', {kpi: 'checkout', durationMs: 182, cartItems: 3});
+// ^-- numbers stay numbers: {_kpi: 'checkout', _durationMs: 182, _cartItems: 3}
+```
+
+Things to check:
+- Your pods must be able to reach Graylog. Check your `NetworkPolicy` (outgoing traffic) and the port (`12201` by default, UDP or TCP).
+- With the `udp` adapter, set `host` to one stable address, for example a `ClusterIP` Service. Do not use a headless Service. A large message is split into parts, and all parts must reach the same Graylog node.
+- Keep messages small. A few flat fields with clear names are easier to search than big nested objects.
 
 ### Configuration
 ```javascript
@@ -108,6 +125,13 @@ log.error(new Error('An error message'), {tom: 'cat'});
 // ^-- extra becomes: {short_message: 'An error message', full_message: Error's stack, _tom: 'cat'}
 
 log.message(new Error('An error message'), 3); // same as log.error(new Error('An error message'))
+```
+
+You can also take the functions out of `log` and call them alone:
+```javascript
+const {info, error} = log;
+info('Hello world', extra); // same as log.info('Hello world', extra)
+['a', 'b'].forEach(msg => info(msg));
 ```
 
 #### Extra

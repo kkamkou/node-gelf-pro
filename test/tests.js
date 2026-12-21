@@ -102,6 +102,38 @@ module.exports = {
       verifyAliasExists({red: 2, oopsie: 1});
     },
 
+    'Call detached level methods': function (done) {
+      const stub = sinon.stub(gelfOriginal, 'send').yields(null, 1),
+        info = gelfOriginal.info,
+        warn = gelfOriginal.warn;
+
+      info('detached', function () {
+        warn.call({}, 'foreign this', function () {
+          stub.calledTwice.should.be.true();
+          JSON.parse(stub.firstCall.args[0]).should.containEql({short_message: 'detached', level: 6});
+          JSON.parse(stub.secondCall.args[0]).should.containEql({short_message: 'foreign this', level: 4});
+          stub.restore();
+          done();
+        });
+      });
+    },
+
+    'Ignore a callback that is not a function': function (done) {
+      const gelf = _.cloneDeep(gelfOriginal),
+        warn = sinon.stub(console, 'warn');
+
+      gelf.setAdapter({send: function (msg, cb) { cb(null, 1); }});
+      sinon.spy(gelf, 'send');
+
+      ['a', 'b'].forEach(gelf.info.bind(gelf));
+      process.nextTick(function () {
+        warn.restore();
+        gelf.send.calledTwice.should.be.true();
+        gelf.send.firstCall.args[1].should.equal(_.noop);
+        done();
+      });
+    },
+
     'Manually set level': function () {
       const gelf = _.cloneDeep(gelfOriginal),
         mock = sinon.mock(gelf);
@@ -217,6 +249,11 @@ module.exports = {
       const gelf = _.cloneDeep(gelfOriginal),
         date = new Date();
       JSON.parse(gelf.getStringFromObject({test: date}))._test.should.equal(date.toString());
+    },
+
+    'Work with invalid dates': function () {
+      const gelf = _.cloneDeep(gelfOriginal);
+      JSON.parse(gelf._prepare(new Date('invalid'), 6)).short_message.should.equal('Invalid Date');
     },
 
     'Work with numeric type': function () {
@@ -464,6 +501,18 @@ module.exports = {
         bytesSent.should.be.above(50);
         adapter._createSocket.calledOnce.should.be.true();
         sandbox.restore();
+        done();
+      });
+    },
+
+    'Default protocol when options omit it': function (done) {
+      const adapter = Object.create(require(path.join('..', 'lib', 'adapter', 'udp')))
+        .setOptions({host: '127.0.0.1', port: 12201});
+
+      adapter.options.protocol.should.equal('udp4');
+      adapter.send('test', function (err, bytesSent) {
+        should.not.exist(err);
+        bytesSent.should.be.above(0);
         done();
       });
     },
